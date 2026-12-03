@@ -1,6 +1,6 @@
 {
-  "version": "0.1.0",
-  "sourceCommit": "d2557a08fef7eef0d06a90781f8506e98e959cc6",
+  "version": "0.2.0",
+  "sourceCommit": "3517e41338fff36d200450763455a351dc32a33a",
   "sourceRepository": "ibank-ax/works.madang.ai",
   "platforms": [
     "claude",
@@ -17,6 +17,9 @@
     "scopes": [
       "works:read"
     ],
-    "sensitiveScopes": []
+    "sensitiveScopes": [],
+    "requestedScopes": {
+      "claude": "works:read works:write"
+    }
   }
 }
