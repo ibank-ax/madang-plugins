@@ -2,7 +2,10 @@
   "mcpServers": {
     "works": {
       "url": "https://works.madang.ai/mcp",
-      "type": "http"
+      "type": "http",
+      "oauth": {
+        "scopes": "works:read works:write"
+      }
     }
   }
 }
