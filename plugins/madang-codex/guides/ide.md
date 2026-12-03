@@ -7,7 +7,7 @@
 모든 절차에 최우선 적용한다. 역할·계획·보고·승인은 실제로 필요할 때만 두고, 실제 도구 권한과 사람 시험·본인인증은 지킨다.
 
 # 개발 가이드 · dev18.v1
-> guideVersion: 2.24.12 · sourceDigest: 52242a5b928453705f45c559eba02856516594aac37e62dc50aa3d5aa165681a
+> guideVersion: 2.24.13 · sourceDigest: 6985807bdef68cbc4937b0532a81eeb5a4c9a3599dd4337dff0dcbb0f041fd17
 
 - dev18 중도 인수 후 현재 업무는 workStageKey, 원래 실행에서 검토할 단계는 reviewStageKey로 확인해요.
 - 프로젝트의 실제 workflowVersion·runId를 조회해요. dev12.v1의 구 번호와 dev18.v1의 안정 단계 키를 섞지 않고, 새 18단계 실행은 버전을 지원하는 서버의 run API로 진행해요.
