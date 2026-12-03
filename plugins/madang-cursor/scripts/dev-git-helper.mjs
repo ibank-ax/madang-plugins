@@ -15,11 +15,12 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { StringDecoder } from 'node:string_decoder';
 
-const MAX_BUNDLE = 64 * 1024 * 1024, MAX_JSON = 1024 * 1024, CHUNK_BYTES = 2 * 1024 * 1024, MAX_RPC_BYTES = 4 * 1024 * 1024;
+const MAX_READ_BUNDLE = 64 * 1024 * 1024, MAX_PUSH_BUNDLE = 96 * 1024 * 1024, MAX_REVIEWED_PUSH_BUNDLE = 64 * 1024 * 1024;
+const MAX_JSON = 1024 * 1024, CHUNK_BYTES = 2 * 1024 * 1024, MAX_RPC_BYTES = 4 * 1024 * 1024;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const SHA = /^[a-f0-9]{40}$/, HASH = /^[a-f0-9]{64}$/;
-const PR_SUBMISSION_KIND = 'existing_pr_test_workflow_amendment';
-const PR_SUBMISSION_OPTIONS = ['pull-request', 'base-commit', 'original-operation', 'original-version'];
+const PR_SUBMISSION_KIND = 'existing_pr_test_workflow_amendment', ASSET_ALEMBIC_SUBMISSION_KIND = 'asset_0037_alembic_source';
+const PR_SUBMISSION_OPTIONS = ['pull-request', 'base-commit', 'original-operation', 'original-version', 'continuation-authorization', 'source-checkpoint'];
 const COMMANDS = new Set(['clone', 'fetch', 'pull', 'prepare-push', 'push', 'status', 'resume']);
 const stop = new AbortController();
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -46,9 +47,12 @@ Codex는 자체 app-server의 임시 메모리 컨텍스트에서 기존 OAuth �
   node dev-git-helper.mjs prepare-push <위의 대상 옵션> \\
     --expected-old-oid <기존 40자리 SHA 또는 null> --checkpoint /absolute/private/push.json
 준비 bundle은 checkpoint 옆의 비공개 캐시에 고정하며 게시·재전송 때 같은 bytes를 사용해요.
-기존 등록 PR #183·#184의 별도 새 변경 검토를 요청할 때만 prepare-push에 추가해요:
-  --pull-request <183|184> --base-commit <40자리 SHA> \\
+기존 등록 PR #183·#184의 별도 변경 또는 ASSET-0037 #220 원본 게시를 준비할 때 prepare-push에 추가해요:
+  --pull-request <183|184|220> --base-commit <40자리 SHA> \\
     [--original-operation <UUID> --original-version <양의 정수>]
+서버가 원 제출의 전송 전 실패를 검증해 단일 사용 후속 참조를 발급한 경우에만 추가해요:
+  --continuation-authorization <UUID> --source-checkpoint /absolute/private/original.json
+원 checkpoint·영수증은 보존하고 원 캐시의 동일 bundle bytes로 정상 새 작업 하나를 준비해요.
 기존 branch의 null이 아닌 old-OID가 필요해요. 서버가 PR·원 작업·전체 이력을 검증하며 이 옵션은 승인이 아니에요.
 이 요청은 기존 결과 불명 작업의 재시도가 아니며, 그 작업은 원 checkpoint의 resume로 이어가요.
 준비 해시는 있는데 원래 캐시가 없으면 PREPARED_BUNDLE_MISSING으로 중단해요.
@@ -100,7 +104,7 @@ async function readOptional(file) {
 }
 function child(executable, args, options = {}) {
   return new Promise((resolve, reject) => {
-    execFile(executable, args, { timeout: 30_000, maxBuffer: MAX_BUNDLE + 65536, encoding: 'buffer',
+    execFile(executable, args, { timeout: 30_000, maxBuffer: MAX_READ_BUNDLE + 65536, encoding: 'buffer',
       windowsHide: true, ...options }, (error, stdout) => {
       if (error) { reject(Object.assign(fail('LOCAL_COMMAND_FAILED'), { exitCode: error.code })); return; }
       resolve(stdout);
@@ -193,7 +197,7 @@ export class DevGitApi {
     try {
       const response = await fetch(`${this.origin}${route}`, { method, headers, body, redirect: 'error', signal: AbortSignal.any([stop.signal, AbortSignal.timeout(90_000)]) });
       if (response.status === 401) { await response.body?.cancel(); throw fail('IDE_REAUTH_REQUIRED'); }
-      const bytes = await boundedResponse(response, binary && response.ok ? MAX_BUNDLE : MAX_JSON);
+      const bytes = await boundedResponse(response, binary && response.ok ? MAX_READ_BUNDLE : MAX_JSON);
       if (!response.ok) {
         let value; try { value = JSON.parse(bytes.toString('utf8')); } catch { /* Never echo a response body. */ }
         throw fail(typeof value?.code === 'string' && /^[A-Z][A-Z0-9_]{1,79}$/.test(value.code) ? value.code : `HTTP_${response.status}`);
@@ -328,7 +332,7 @@ export class CodexGitBridge {
       if (operation[2] === '/git-bundle' && method === 'GET' && binary) {
         const metadata = (await this.transfer(projectId, { action: 'bundle_metadata', operationId })).value;
         need(metadata.operationId === operationId && UUID.test(metadata.artifactId) && SHA.test(metadata.commitSha) && HASH.test(metadata.sha256)
-          && validRef(metadata.ref) && positive(metadata.sizeBytes) && metadata.sizeBytes <= MAX_BUNDLE && metadata.chunkSizeBytes === CHUNK_BYTES
+          && validRef(metadata.ref) && positive(metadata.sizeBytes) && metadata.sizeBytes <= MAX_READ_BUNDLE && metadata.chunkSizeBytes === CHUNK_BYTES
           && metadata.chunkCount === Math.ceil(metadata.sizeBytes / CHUNK_BYTES), 'DOWNLOAD_RECEIPT_REJECTED');
         const chunks = []; let read = 0;
         try {
@@ -354,7 +358,7 @@ export class CodexGitBridge {
       }
     }
     if (suffix === 'git-artifacts' && method === 'POST' && bundle && !binary) {
-      need(Buffer.isBuffer(bundle) && bundle.length <= MAX_BUNDLE && digest(bundle) === payload.artifactSha256, 'UPLOAD_ARTIFACT_REJECTED');
+      need(Buffer.isBuffer(bundle) && bundle.length <= MAX_PUSH_BUNDLE && digest(bundle) === payload.artifactSha256, 'UPLOAD_ARTIFACT_REJECTED');
       const totalChunks = Math.ceil(bundle.length / CHUNK_BYTES);
       for (let index = 0; index < totalChunks; index++) {
         const bytes = bundle.subarray(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES), chunkSha256 = digest(bytes);
@@ -415,28 +419,47 @@ export function argsOf(argv) {
   return result;
 }
 function frozenPrSubmission(value, code) {
-  const keys = ['version', 'kind', 'pullRequestNumber', 'expectedBaseCommitSha', 'originalOperationId', 'originalOperationVersion'];
+  if (record(value) && value.kind === ASSET_ALEMBIC_SUBMISSION_KIND) {
+    need(Object.keys(value).length === 4 && value.version === 1 && value.pullRequestNumber === 220
+      && typeof value.expectedBaseCommitSha === 'string' && SHA.test(value.expectedBaseCommitSha)
+      && value.expectedBaseCommitSha !== '0'.repeat(40), code);
+    return Object.freeze({ version: 1, kind: ASSET_ALEMBIC_SUBMISSION_KIND,
+      pullRequestNumber: 220, expectedBaseCommitSha: value.expectedBaseCommitSha });
+  }
+  const keys = ['version', 'kind', 'pullRequestNumber', 'expectedBaseCommitSha', 'originalOperationId', 'originalOperationVersion', 'continuationAuthorizationId'];
   need(record(value) && Object.keys(value).every(key => keys.includes(key)) && keys.slice(0, 4).every(key => Object.hasOwn(value, key))
     && value.version === 1 && value.kind === PR_SUBMISSION_KIND && [183, 184].includes(value.pullRequestNumber)
     && typeof value.expectedBaseCommitSha === 'string' && SHA.test(value.expectedBaseCommitSha) && value.expectedBaseCommitSha !== '0'.repeat(40)
     && (value.originalOperationId !== undefined) === (value.originalOperationVersion !== undefined)
-    && (value.originalOperationId === undefined || typeof value.originalOperationId === 'string' && UUID.test(value.originalOperationId) && positive(value.originalOperationVersion)), code);
+    && (value.originalOperationId === undefined || typeof value.originalOperationId === 'string' && UUID.test(value.originalOperationId) && positive(value.originalOperationVersion))
+    && (value.continuationAuthorizationId === undefined || typeof value.continuationAuthorizationId === 'string' && UUID.test(value.continuationAuthorizationId)), code);
   return Object.freeze({ version: 1, kind: PR_SUBMISSION_KIND, pullRequestNumber: value.pullRequestNumber, expectedBaseCommitSha: value.expectedBaseCommitSha,
-    ...(value.originalOperationId === undefined ? {} : { originalOperationId: value.originalOperationId, originalOperationVersion: value.originalOperationVersion }) });
+    ...(value.originalOperationId === undefined ? {} : { originalOperationId: value.originalOperationId, originalOperationVersion: value.originalOperationVersion }),
+    ...(value.continuationAuthorizationId === undefined ? {} : { continuationAuthorizationId: value.continuationAuthorizationId }) });
 }
 /** Shape only. The server verifies the registered PR, original operation and actual bundle DAG. */
 export function gitPrSubmissionOptions(args) {
   if (!PR_SUBMISSION_OPTIONS.some(key => args[key] !== undefined)) return undefined;
   need(args.command === 'prepare-push', 'ARGUMENT_REJECTED');
+  need((args['continuation-authorization'] === undefined) === (args['source-checkpoint'] === undefined)
+    && (args['source-checkpoint'] === undefined || path.isAbsolute(args['source-checkpoint'])), 'GIT_PR_SUBMISSION_REJECTED');
   need(/^[1-9][0-9]*$/.test(args['pull-request'] ?? '') && /^[1-9][0-9]*$/.test(args['original-version'] ?? '1')
     && typeof args['expected-old-oid'] === 'string' && SHA.test(args['expected-old-oid']) && args['expected-old-oid'] !== '0'.repeat(40), 'GIT_PR_SUBMISSION_REJECTED');
-  return frozenPrSubmission({ version: 1, kind: PR_SUBMISSION_KIND, pullRequestNumber: Number(args['pull-request']), expectedBaseCommitSha: args['base-commit'],
+  const pullRequestNumber = Number(args['pull-request']);
+  if (pullRequestNumber === 220) {
+    need(Number(args.project) === 4 && Number(args.repository) === 4 && Number(args.issue) === 843
+      && args.ref === 'refs/heads/fix/ASSET-0037' && args.environment === 'prod'
+      && PR_SUBMISSION_OPTIONS.slice(2).every(key => args[key] === undefined), 'GIT_PR_SUBMISSION_REJECTED');
+  }
+  return frozenPrSubmission({ version: 1, kind: pullRequestNumber === 220 ? ASSET_ALEMBIC_SUBMISSION_KIND : PR_SUBMISSION_KIND, pullRequestNumber, expectedBaseCommitSha: args['base-commit'],
     ...(args['original-operation'] === undefined ? {} : { originalOperationId: args['original-operation'] }),
-    ...(args['original-version'] === undefined ? {} : { originalOperationVersion: Number(args['original-version']) }) }, 'GIT_PR_SUBMISSION_REJECTED');
+    ...(args['original-version'] === undefined ? {} : { originalOperationVersion: Number(args['original-version']) }),
+    ...(args['continuation-authorization'] === undefined ? {} : { continuationAuthorizationId: args['continuation-authorization'] }) }, 'GIT_PR_SUBMISSION_REJECTED');
 }
 export function assertCheckpointSubmission(state, args) {
   const supplied = gitPrSubmissionOptions(args);
   if (supplied) need(state.submission !== undefined && JSON.stringify(supplied) === JSON.stringify(frozenPrSubmission(state.submission, 'CHECKPOINT_REJECTED')), 'CHECKPOINT_SUBMISSION_CHANGED');
+  if (args['source-checkpoint'] !== undefined) need(state.continuationSourceCheckpoint === path.resolve(args['source-checkpoint']), 'CHECKPOINT_SUBMISSION_CHANGED');
 }
 export function newState(args) {
   const submission = gitPrSubmissionOptions(args);
@@ -454,11 +477,12 @@ export function newState(args) {
     need(args['expected-old-oid'] === 'null' || SHA.test(args['expected-old-oid'] ?? ''), 'EXPECTED_OLD_OID_REQUIRED');
     state.operationId = randomUUID(); state.artifactId = randomUUID(); state.expectedOldOid = args['expected-old-oid'] === 'null' ? null : args['expected-old-oid'];
     if (submission) state.submission = submission;
+    if (submission?.continuationAuthorizationId) state.continuationSourceCheckpoint = path.resolve(args['source-checkpoint']);
   }
   return state;
 }
 export function validateState(state) {
-  const allowed = new Set(['protocolVersion', 'origin', 'ide', 'serverName', 'projectId', 'issueId', 'connectionId', 'connectionVersion', 'credentialVersion', 'repositoryId', 'ref', 'directory', 'environment', 'purpose', 'kind', 'localAction', 'requestKey', 'phase', 'operationId', 'artifactId', 'expectedOldOid', 'commitSha', 'artifactSha256', 'bundleSize', 'bundleCacheCleanup', 'artifactRequest', 'artifactReceipt', 'grantId', 'decisionId', 'operationRequest', 'operation', 'resumeRequest', 'resumeReceipt', 'download', 'localBeforeSha', 'submission']);
+  const allowed = new Set(['protocolVersion', 'origin', 'ide', 'serverName', 'projectId', 'issueId', 'connectionId', 'connectionVersion', 'credentialVersion', 'repositoryId', 'ref', 'directory', 'environment', 'purpose', 'kind', 'localAction', 'requestKey', 'phase', 'operationId', 'artifactId', 'expectedOldOid', 'commitSha', 'artifactSha256', 'bundleSize', 'bundleCacheCleanup', 'artifactRequest', 'artifactReceipt', 'grantId', 'decisionId', 'operationRequest', 'operation', 'resumeRequest', 'resumeReceipt', 'download', 'localBeforeSha', 'submission', 'continuationSourceCheckpoint']);
   need(record(state) && Object.keys(state).every(k => allowed.has(k)) && state.protocolVersion === 1 && originOf(state.origin) === state.origin
     && ['codex', 'claude'].includes(state.ide) && [state.projectId, state.issueId, state.connectionVersion, state.credentialVersion, state.repositoryId].every(positive)
     && UUID.test(state.connectionId) && UUID.test(state.requestKey) && validRef(state.ref) && path.isAbsolute(state.directory)
@@ -470,14 +494,20 @@ export function validateState(state) {
     need(state.kind === 'git.push' && state.localAction === 'prepare-push' && typeof state.expectedOldOid === 'string'
       && SHA.test(state.expectedOldOid) && state.expectedOldOid !== '0'.repeat(40), 'CHECKPOINT_REJECTED');
     state.submission = frozenPrSubmission(state.submission, 'CHECKPOINT_REJECTED');
+    if (state.submission.kind === ASSET_ALEMBIC_SUBMISSION_KIND) {
+      need(state.projectId === 4 && state.repositoryId === 4 && state.issueId === 843
+        && state.ref === 'refs/heads/fix/ASSET-0037' && state.environment === 'prod', 'CHECKPOINT_REJECTED');
+    }
   }
+  need((state.continuationSourceCheckpoint === undefined) === (state.submission?.continuationAuthorizationId === undefined)
+    && (state.continuationSourceCheckpoint === undefined || typeof state.continuationSourceCheckpoint === 'string' && path.isAbsolute(state.continuationSourceCheckpoint)), 'CHECKPOINT_REJECTED');
   const savedSubmission = state.operationRequest?.parameters?.submission;
   if (state.submission !== undefined || savedSubmission !== undefined) {
     if (state.operationRequest !== undefined) need(savedSubmission !== undefined && state.submission !== undefined
       && JSON.stringify(frozenPrSubmission(savedSubmission, 'CHECKPOINT_REJECTED')) === JSON.stringify(state.submission), 'CHECKPOINT_REJECTED');
   }
   if (state.commitSha !== undefined) need(SHA.test(state.commitSha), 'CHECKPOINT_REJECTED');
-  if (state.artifactSha256 !== undefined) need(HASH.test(state.artifactSha256) && positive(state.bundleSize) && state.bundleSize <= MAX_BUNDLE, 'CHECKPOINT_REJECTED');
+  if (state.artifactSha256 !== undefined) need(HASH.test(state.artifactSha256) && positive(state.bundleSize) && state.kind === 'git.push' && state.bundleSize <= pushBundleLimit(state), 'CHECKPOINT_REJECTED');
   need(state.grantId === undefined && state.decisionId === undefined || UUID.test(state.grantId) && positive(state.decisionId), 'CHECKPOINT_REJECTED');
   if (state.artifactRequest !== undefined) {
     need(record(state.artifactRequest), 'CHECKPOINT_REJECTED');
@@ -501,9 +531,12 @@ async function git(directory, args, outputLimit = MAX_JSON) {
   return result;
 }
 const gitText = async (directory, args) => (await git(directory, args)).toString('utf8').trim();
-function fullBundle(bytes, sha, ref) {
+function pushBundleLimit(binding) {
+  return binding.submission ? MAX_REVIEWED_PUSH_BUNDLE : MAX_PUSH_BUNDLE;
+}
+function fullBundle(bytes, sha, ref, maxBytes = MAX_READ_BUNDLE) {
   const end = bytes.indexOf(Buffer.from('\n\n'));
-  need(bytes.length >= 64 && bytes.length <= MAX_BUNDLE && end > 0 && end <= 65536, 'FULL_BUNDLE_REQUIRED');
+  need(bytes.length >= 64 && bytes.length <= maxBytes && end > 0 && end <= 65536, 'FULL_BUNDLE_REQUIRED');
   const lines = bytes.subarray(0, end).toString('utf8').split('\n');
   need(['# v2 git bundle', '# v3 git bundle'].includes(lines.shift()), 'FULL_BUNDLE_REQUIRED');
   need(lines.filter(l => !l.startsWith('@')).length === 1 && lines.filter(l => !l.startsWith('@'))[0] === `${sha} ${ref}`
@@ -541,7 +574,9 @@ export async function resolvePushAuthorization(state, args, readPolicy) {
   const policy = await readPolicy();
   need(record(policy) && ['autonomous', 'operational'].includes(policy.policy)
     && policy.requiresGrant === (policy.policy === 'operational'), 'GIT_POLICY_UNCONFIRMED');
-  if (policy.requiresGrant) need(state.grantId || supplied, 'EXISTING_GRANT_REQUIRED');
+  if (policy.requiresGrant || state.submission?.kind === ASSET_ALEMBIC_SUBMISSION_KIND) {
+    need(state.grantId || supplied, 'EXISTING_GRANT_REQUIRED');
+  }
   return state.grantId ? { grantId: state.grantId, decisionId: state.decisionId }
     : supplied ? { grantId: args.grant, decisionId: Number(args.decision) } : {};
 }
@@ -592,27 +627,36 @@ async function syncParent(file) {
 async function cacheInfo(file, links = 1) {
   const info = await lstat(file);
   need(info.isFile() && !info.isSymbolicLink() && info.nlink === links && (info.mode & 0o7777) === 0o600
-    && (process.getuid === undefined || info.uid === process.getuid()) && info.size <= MAX_BUNDLE + 8192, 'PREPARED_BUNDLE_UNSAFE');
+    && (process.getuid === undefined || info.uid === process.getuid()) && info.size <= MAX_PUSH_BUNDLE + 8192, 'PREPARED_BUNDLE_UNSAFE');
   return info;
 }
 async function readPreparedCache(file, binding, links = 1) {
   let handle;
   try { handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW); } catch { throw fail('PREPARED_BUNDLE_UNSAFE'); }
   let container, bytes;
+  const maxBytes = pushBundleLimit(binding);
   try {
     const info = await handle.stat();
     need(info.isFile() && info.nlink === links && (info.mode & 0o7777) === 0o600
-      && (process.getuid === undefined || info.uid === process.getuid()) && info.size <= MAX_BUNDLE + 8192, 'PREPARED_BUNDLE_UNSAFE');
-    container = await handle.readFile();
+      && (process.getuid === undefined || info.uid === process.getuid()) && info.size <= maxBytes + 8192, 'PREPARED_BUNDLE_UNSAFE');
+    container = Buffer.alloc(info.size);
+    for (let offset = 0; offset < container.length;) {
+      const { bytesRead } = await handle.read(container, offset, container.length - offset, offset);
+      need(bytesRead > 0, 'PREPARED_BUNDLE_CORRUPT');
+      offset += bytesRead;
+    }
+    need((await handle.stat()).size === info.size, 'PREPARED_BUNDLE_CORRUPT');
     const end = container.indexOf(Buffer.from('\n\n'));
     need(end > CACHE_MAGIC.length && end <= 8192 && container.subarray(0, CACHE_MAGIC.length).toString('utf8') === CACHE_MAGIC, 'PREPARED_BUNDLE_CORRUPT');
     let metadata; try { metadata = JSON.parse(container.subarray(CACHE_MAGIC.length, end).toString('utf8')); } catch { throw fail('PREPARED_BUNDLE_CORRUPT'); }
     need(record(metadata) && Object.keys(metadata).sort().join(',') === 'binding,protocolVersion,sha256,sizeBytes'
-      && metadata.protocolVersion === 1 && HASH.test(metadata.sha256) && positive(metadata.sizeBytes) && metadata.sizeBytes <= MAX_BUNDLE
+      && metadata.protocolVersion === 1 && HASH.test(metadata.sha256) && positive(metadata.sizeBytes) && metadata.sizeBytes <= maxBytes
       && JSON.stringify(metadata.binding) === JSON.stringify(binding) && container.length - end - 2 === metadata.sizeBytes, 'PREPARED_BUNDLE_CORRUPT');
-    bytes = Buffer.from(container.subarray(end + 2));
+    bytes = container.subarray(end + 2);
     need(digest(bytes) === metadata.sha256, 'PREPARED_BUNDLE_CORRUPT');
-    try { fullBundle(bytes, binding.commitSha, binding.ref); } catch { throw fail('PREPARED_BUNDLE_CORRUPT'); }
+    try { fullBundle(bytes, binding.commitSha, binding.ref, maxBytes); } catch { throw fail('PREPARED_BUNDLE_CORRUPT'); }
+    container.subarray(0, end + 2).fill(0);
+    container = undefined;
     return { bytes, metadata, identity: { dev: info.dev, ino: info.ino, size: info.size } };
   } catch (error) { bytes?.fill(0); if (error.safeCode) throw error; throw fail('PREPARED_BUNDLE_UNSAFE'); }
   finally { container?.fill(0); await handle.close(); }
@@ -655,7 +699,42 @@ async function publishPreparedCache(state, file, commitSha, bytes) {
   finally { await handle.close(); }
   // No checkpoint advertises the artifact hash until the immutable cache is durably published.
   await syncParent(paths.pending);
-  return recoverPreparedCache(state, file, commitSha);
+}
+/** Local shape/bundle binding only. The broker alone verifies and consumes the server authorization. */
+export function assertContinuationSource(state, source, commitSha) {
+  const next = validateState(structuredClone(state)), previous = validateState(structuredClone(source));
+  need(next.submission?.continuationAuthorizationId === previous.operationId
+    && previous.submission && previous.submission.continuationAuthorizationId === undefined
+    && previous.operation?.operationId === previous.operationId && previous.operation.status === 'unknown'
+    && previous.kind === 'git.push' && previous.localAction === 'prepare-push'
+    && previous.commitSha === commitSha && HASH.test(previous.artifactSha256 ?? '') && positive(previous.bundleSize)
+    && next.operationId !== previous.operationId && next.artifactId !== previous.artifactId
+    && next.requestKey !== previous.requestKey, 'CONTINUATION_SOURCE_REJECTED');
+  for (const key of ['origin', 'ide', 'serverName', 'projectId', 'issueId', 'connectionId', 'connectionVersion',
+    'credentialVersion', 'repositoryId', 'ref', 'environment', 'purpose', 'expectedOldOid']) {
+    need((next[key] ?? null) === (previous[key] ?? null), 'CONTINUATION_SOURCE_REJECTED');
+  }
+  // A new owner authorization binds the original blocker's current version. Keep its historical cache version untouched.
+  const { continuationAuthorizationId: _authorization, originalOperationVersion: _currentVersion, ...submission } = next.submission;
+  const { originalOperationVersion: _historicalVersion, ...previousSubmission } = previous.submission;
+  need(JSON.stringify(submission) === JSON.stringify(previousSubmission), 'CONTINUATION_SOURCE_REJECTED');
+}
+/** Read the original ready file only: never repair, rename, clean up or repack the original request. */
+export async function readContinuationBundle(state, file, commitSha) {
+  need(typeof state.continuationSourceCheckpoint === 'string' && path.isAbsolute(state.continuationSourceCheckpoint), 'CONTINUATION_SOURCE_REJECTED');
+  const parent = path.dirname(state.continuationSourceCheckpoint), info = await lstat(parent);
+  need(info.isDirectory() && !info.isSymbolicLink() && (info.mode & 0o077) === 0
+    && (process.getuid === undefined || info.uid === process.getuid()), 'CONTINUATION_SOURCE_REJECTED');
+  const sourceFile = path.join(await realpath(parent), path.basename(state.continuationSourceCheckpoint));
+  need(sourceFile !== path.resolve(file), 'CONTINUATION_SOURCE_REJECTED');
+  const raw = await privateFile(sourceFile, MAX_JSON); let previous;
+  try { previous = validateState(JSON.parse(raw.toString('utf8'))); } finally { raw.fill(0); }
+  assertContinuationSource(state, previous, commitSha);
+  const cached = await readPreparedCache(preparedCachePaths(previous, sourceFile).ready, preparedCacheBinding(previous, commitSha));
+  try {
+    need(cached.metadata.sha256 === previous.artifactSha256 && cached.metadata.sizeBytes === previous.bundleSize, 'CONTINUATION_SOURCE_REJECTED');
+    return { bytes: cached.bytes, sha256: cached.metadata.sha256, sizeBytes: cached.metadata.sizeBytes, sourceOperationId: previous.operationId };
+  } catch (error) { cached.bytes.fill(0); throw error; }
 }
 async function preparePush(state, file) {
   need(await gitText(state.directory, ['rev-parse', '--show-object-format']) === 'sha1', 'SHA1_REPOSITORY_REQUIRED');
@@ -666,8 +745,21 @@ async function preparePush(state, file) {
   try {
     if (!cached) {
       need(!state.artifactSha256, 'PREPARED_BUNDLE_MISSING');
-      generated = await git(state.directory, ['bundle', 'create', '-', state.ref], MAX_BUNDLE); fullBundle(generated, commit, state.ref);
-      cached = await publishPreparedCache(state, file, commit, generated);
+      const maxBytes = pushBundleLimit(state);
+      if (state.submission?.continuationAuthorizationId) {
+        generated = (await readContinuationBundle(state, file, commit)).bytes;
+      } else {
+        try { generated = await git(state.directory, ['bundle', 'create', '-', state.ref], maxBytes); }
+        catch (error) {
+          if (error.exitCode === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw fail('GIT_BUNDLE_SIZE_LIMIT');
+          throw error;
+        }
+      }
+      fullBundle(generated, commit, state.ref, maxBytes);
+      await publishPreparedCache(state, file, commit, generated);
+      generated.fill(0);
+      generated = undefined;
+      cached = await recoverPreparedCache(state, file, commit);
     }
     need(cached, 'PREPARED_BUNDLE_MISSING');
     need(await gitText(state.directory, ['symbolic-ref', 'HEAD']) === state.ref
@@ -690,23 +782,14 @@ async function cleanupPreparedCache(state, file) {
   } catch (error) { return { status: 'retained', errorCode: /^[A-Z][A-Z0-9_]{1,79}$/.test(error.safeCode ?? '') ? error.safeCode : 'PREPARED_BUNDLE_CLEANUP_UNAVAILABLE' }; }
   finally { cached?.bytes.fill(0); }
 }
-export async function waitOperation(state, api, waitSeconds, { command, saveCheckpoint, now = Date.now, sleep = delay }) {
-  const deadline = now() + waitSeconds * 1000;
-  let waitingForAutomaticReconciliation = false;
-  do {
-    const value = await api.request(`/api/projects/${state.projectId}/operations/${state.operationId}`, { method: 'GET' });
-    state.operation = operationView(value, state); await saveCheckpoint(state);
-    const { status, errorCode } = state.operation;
-    const remaining = deadline - now();
-    if (remaining <= 0 || ['succeeded', 'failed', 'blocked', 'cancelled', 'awaiting_human'].includes(status)) return;
-    if (status === 'unknown') {
-      if (command !== 'push' || state.kind !== 'git.push' || errorCode !== 'CREDENTIAL_REMOTE_UNKNOWN') return;
-      // Dispatch already queues a read-only reconciliation on the same server operation.
-      waitingForAutomaticReconciliation = true;
-    }
-    const interval = waitingForAutomaticReconciliation ? Math.min(1500, remaining) : 1500;
-    try { await sleep(interval, undefined, { signal: stop.signal }); } catch { throw fail('HELPER_INTERRUPTED'); }
-  } while (!waitingForAutomaticReconciliation || now() < deadline);
+async function waitOperation(state, file, api, waitSeconds) {
+  const deadline = Date.now() + waitSeconds * 1000;
+  while (true) {
+    const value = await api.request(`/api/projects/${state.projectId}/operations/${state.operationId}`);
+    state.operation = operationView(value, state); await storeCheckpoint(file, state);
+    if (['succeeded', 'failed', 'blocked', 'unknown', 'cancelled', 'awaiting_human'].includes(state.operation.status) || Date.now() >= deadline) return;
+    try { await delay(1500, undefined, { signal: stop.signal }); } catch { throw fail('HELPER_INTERRUPTED'); }
+  }
 }
 async function downloadAndApply(state, file, api) {
   if (state.phase === 'local_complete') return;
@@ -726,7 +809,7 @@ async function downloadAndApply(state, file, api) {
       try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      const previous = await privateFile(temporary, MAX_BUNDLE);
+      const previous = await privateFile(temporary, MAX_READ_BUNDLE);
       try { need(previous.length === bytes.length && digest(previous) === hash, 'LOCAL_BUNDLE_REQUIRES_REVIEW'); ownsTemporary = true; }
       finally { previous.fill(0); }
     }
@@ -819,7 +902,7 @@ async function run(args) {
         await storeCheckpoint(file, state);
       }
     }
-    await waitOperation(state, api, waitSeconds, { command: args.command, saveCheckpoint: current => storeCheckpoint(file, current) });
+    await waitOperation(state, file, api, waitSeconds);
     if (state.operation.status === 'succeeded') {
       if (state.kind === 'git.push') {
         state.phase = 'remote_complete'; await storeCheckpoint(file, state);
