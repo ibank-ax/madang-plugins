@@ -20,10 +20,11 @@ import urllib.request
 
 REPOSITORY = "ibank-ax/madang-plugins"
 PUBLIC_GIT = "https://github.com/ibank-ax/madang-plugins.git"
-SOURCE = "cae1f0851c7ca07dd0233ae8719929b9d2ee6562"
+SOURCE = "0e651a120b7aae1b25ed8b489adaec8abf00578c"
 PRODUCTS = ("dev", "docs", "ux", "works", "asset", "aio")
 PRODUCT_SETS = {
-    "madang-six-cae": (SOURCE, PRODUCTS, PRODUCTS),
+    # Scoped verification ref for the published DEV 2.24.13 catalog.
+    "madang-six-cae": (SOURCE, ("dev",), PRODUCTS + ("aca",)),
     "aca-bootstrap-d83": ("d83f367210625ff9dc3fbbd6b29fa4bba5fdfbda", ("aca",), PRODUCTS + ("aca",)),
 }
 INSTALLERS = {
@@ -320,6 +321,8 @@ class Verification:
         entries = {entry["name"]: entry for entry in catalog["plugins"]}
         require(len(catalog["plugins"]) == len(self.catalog_products)
                 and set(entries) == set(self.catalog_products), "REFERENCE_CATALOG_DENOMINATOR_CHANGED")
+        if self.source == SOURCE:
+            require(entries["dev"].get("version") == "2.24.13", "DEV_PUBLIC_VERSION_MISMATCH")
         self.receipt["anonymousPublicRevision"] = actual
         self.receipt["catalogSha256"] = digest((source / catalogs[self.client]).read_bytes())
         if self.product_set == "aca-bootstrap-d83":
