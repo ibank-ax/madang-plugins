@@ -24,6 +24,7 @@ SOURCE = "cae1f0851c7ca07dd0233ae8719929b9d2ee6562"
 PRODUCTS = ("dev", "docs", "ux", "works", "asset", "aio")
 PRODUCT_SETS = {
     "madang-six-cae": (SOURCE, PRODUCTS, PRODUCTS),
+    "dev-release": (os.environ.get("PUBLIC_DEV_REVISION", ""), ("dev",), PRODUCTS + ("aca",)),
     "aca-bootstrap-d83": ("d83f367210625ff9dc3fbbd6b29fa4bba5fdfbda", ("aca",), PRODUCTS + ("aca",)),
 }
 INSTALLERS = {
@@ -471,6 +472,8 @@ def main() -> int:
     require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
             "GITHUB_HOSTED_ONLY")
     require(os.environ.get("GITHUB_REPOSITORY") == REPOSITORY, "REPOSITORY_MISMATCH")
+    if args.product_set == "dev-release":
+        require(re.fullmatch(r"[0-9a-f]{40}", PRODUCT_SETS[args.product_set][0]) is not None, "PUBLIC_REVISION_REQUIRED")
     root = Path(__file__).resolve().parents[1]
     output = root / "results/client-install" / args.product_set / args.client
     output.mkdir(parents=True, exist_ok=True)

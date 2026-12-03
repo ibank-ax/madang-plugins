@@ -10,9 +10,14 @@ on:
       product_set:
         type: choice
         default: madang-six-cae
-        options: [madang-six-cae, aca-bootstrap-d83]
+        options: [madang-six-cae, aca-bootstrap-d83, dev-release]
+      public_revision:
+        description: Public marketplace commit to install for dev-release
+        type: string
+        required: false
 
 env:
+  PUBLIC_DEV_REVISION: ${{ inputs.public_revision }}
   PUBLIC_PRODUCT_SET: ${{ inputs.product_set || (github.head_ref == 'codex/aca-bootstrap-install-1104' && 'aca-bootstrap-d83' || 'madang-six-cae') }}
 
 permissions:
