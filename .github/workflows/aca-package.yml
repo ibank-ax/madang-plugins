@@ -1,7 +1,9 @@
 name: ACA public organization package
 
 on:
+  # DEV-0344: validate.yml 과 같은 이유로 push 는 main·검증용 브랜치만 받는다(PR 브랜치는 pull_request 로 검증).
   push:
+    branches: [main, 'verify/**', '*/verify-*']
     paths: ['plugins/aca/**', 'products/aca.json', '.github/workflows/aca-package.yml']
   pull_request:
     paths: ['plugins/aca/**', 'products/aca.json', '.github/workflows/aca-package.yml']
