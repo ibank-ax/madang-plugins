@@ -64,7 +64,7 @@ DEV.MADANG 에 등록된 검수 이슈 `<이슈번호>` 를 처리한다. 사람
 
 환경·정책별 배포 순서와 근거/완료 판정은 위 공통 실행 참조의 해당 절을 적용한다. 배포 요청·start만으로 성공이라 하지 않는다.
 - `operational` 이면 메인(대표) 개발자의 웹 승인을 기다린다(승인 요청까지만 하고 같은 배포를 다시 요청하지 않는다).
-- 자율 배포 완료: `update_issue_status({ issue: "<이슈번호>", status: "done" })`.
+- 자율 배포 완료: `update_issue_status({ issue: "<이슈번호>", status: "done" })`. 판단자 완료는 `judgement`를 함께 보낸다(위 공통 실행 참조의 근거와 완료 절).
 
 ## 9. 완료 후 추가 기록
 
@@ -73,5 +73,5 @@ DEV.MADANG 에 등록된 검수 이슈 `<이슈번호>` 를 처리한다. 사람
 
 ## 하지 말 것
 - 새 의존성 추가 금지 · 기본 브랜치 직접 push·force push 금지.
-- 완료 관문을 통과한 done 외에 `update_issue_status`로 수정·PR 흐름을 우회하지 말 것.
+- `update_issue_status` done은 완료 관문 통과나 판단자 완료(`judgement`)로만 부르고, 어느 쪽이든 수정·PR 흐름을 우회하지 말 것.
 - 접속정보·토큰을 코드·커밋에 넣지 말 것 · `.madang/` 커밋 금지.
