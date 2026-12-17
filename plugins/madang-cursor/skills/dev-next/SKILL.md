@@ -22,3 +22,5 @@ disable-model-invocation: true
 4. 결과 한 줄과 남은 건수를 알린다. 전체를 맡았으면 다음 건을 잇는다.
 
 반자동 운용은 `/loop 30m /dev-next`.
+
+[도구 고르기·위키 검색](../../guides/tool-selection.md)

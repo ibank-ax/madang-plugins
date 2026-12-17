@@ -74,3 +74,5 @@ DEV.MADANG 에 등록된 검수 이슈 `<이슈번호>` 를 처리한다. 사람
 - 새 의존성 추가 금지 · 기본 브랜치 직접 push·force push 금지.
 - `update_issue_status` done은 완료 관문 통과나 판단자 완료(`judgement`)로만 부르고, 어느 쪽이든 수정·PR 흐름을 우회하지 말 것.
 - 접속정보·토큰을 코드·커밋에 넣지 말 것 · `.madang/` 커밋 금지.
+
+[도구 고르기·위키 검색](../../guides/tool-selection.md)

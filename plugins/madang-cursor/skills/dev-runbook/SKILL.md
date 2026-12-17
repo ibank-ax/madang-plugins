@@ -57,3 +57,5 @@ disable-model-invocation: true
 
 ## 하지 말 것
 - 원본 수정·정리본 커밋·나눠 제출·초안 자체 승인·비밀값 기록.
+
+[도구 고르기·위키 검색](../../guides/tool-selection.md)
