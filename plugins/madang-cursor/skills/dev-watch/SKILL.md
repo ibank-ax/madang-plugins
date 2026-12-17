@@ -36,3 +36,5 @@ Cursor 는 바깥에서 대화를 깨우는 수단이 없어 체크 스크립트
 ```
 
 받은 세션은 `get_agent_message` 로 읽고 `/dev-collaborate` 절차로 답하거나 닫는다. 자기 일이 아니면 맞는 세션에 번호만 넘긴다.
+
+[도구 고르기·위키 검색](../../guides/tool-selection.md)

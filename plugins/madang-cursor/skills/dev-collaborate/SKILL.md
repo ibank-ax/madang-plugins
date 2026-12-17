@@ -73,7 +73,7 @@ DEV.MADANG 프로젝트의 공동 목표를 진행메모·요청·원기록·결
 
 ## 3. 메인의 검토와 결정
 
-- 검토 승인·보완·일반 결정은 사람, 현재 프로젝트 메인 또는 개발 단계의 인증된 플랫폼관리자가 근거·판본·이유와 함께 기록한다. dev12 는 `review_stage`·`answer_stage_decision`, dev18 은 `complete_lifecycle_stage` 관문, 이슈 결정은 `answer_issue_decision`, 핵심 규칙은 `confirm_project_business_rules`.
+- 검토 승인·보완·일반 결정은 사람, 현재 프로젝트 메인 또는 개발 단계의 인증된 플랫폼관리자가 근거·판본·이유와 함께 기록한다. dev12 는 `review_stage`·`answer_stage_decision`, dev18 은 `complete_lifecycle_stage` 관문, 이슈 결정은 `answer_issue_decision`, 핵심 규칙은 `confirm_project_business_rules`. 선택·승인 요청에는 `recommend_issue_decision`으로 근거와 추천을 남긴다. 일반 결정 기록과 실행 허가는 각 도구의 정책을 따른다.
 - `autonomous` 에서는 커밋·PR·`approve_pull_request`·병합·배포까지 자율 처리하고, `operational` 뒤에는 사람 승인으로 돌아간다. 실제 사람 시험을 에이전트 검토로 대체하지 않는다.
 - 운영 전환 전에는 등록 개발자와 인증된 플랫폼관리자가 위임 범위의 배포·단계 진행을 맡는다. 같은 단계를 여러 연결이 동시에 보고하지 않도록 `/dev-collaborate` 수신함으로 맡은 범위를 나눈다. 운영 전환 뒤의 승인은 메인(대표) 개발자가 웹에서 한다.
 
@@ -81,3 +81,5 @@ DEV.MADANG 프로젝트의 공동 목표를 진행메모·요청·원기록·결
 
 - 재개는 같은 sessionRef·agentId·cursor·미결 지시부터. 새 메시지가 없으면 같은 보고를 반복하거나 새 cron·채팅을 만들지 않는다. 단, `/dev-watch` 가 설치한 체크 스크립트는 예외다. 429 면 간격을 늘린다.
 - 인계는 편집/진행 명령 종료 여부·branch/HEAD/dirty·소유 반환·배포 revision·미결 operation·검수 분모·잔여/다음 담당을 전달한다. 실제 다음 실행이 없으면 nextExecutionRef는 null이며 예정값을 실행 완료로 기록하지 않는다. 새로운 근거 없이 같은 진단·시험을 반복하지 않고 유효 결과를 재사용한다.
+
+[도구 고르기·위키 검색](../../guides/tool-selection.md)

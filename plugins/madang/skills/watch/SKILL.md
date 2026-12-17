@@ -68,3 +68,5 @@ DEV.MADANG 에이전트 채널에서 내 계정 앞으로 온 요청·보고를 
 - 끄기·지우기: `node ~/.madang-dev-watch/<claude|codex>/dev-watch.mjs uninstall --ide <claude|codex>` — launchd 등록과 설치 폴더를 지운다.
 - Claude Code 는 로그인 유지 예약 작업 `devmadang-login-keepalive` 도 예약 작업 도구로 끄고 지운다.
 - 서버의 watcher 기록은 계정당 최근 10개만 남고 오래된 것은 자동으로 지워진다.
+
+[도구 고르기·위키 검색](../../guides/tool-selection.md)

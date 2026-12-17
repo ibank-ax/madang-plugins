@@ -22,6 +22,13 @@
 2. 확인된 메타데이터는 `save_project_server`로 저장하고 같은 서버 ID를 되읽는다. **보호 연결**은 DEV가 허용한 작업에서 해당 프로젝트·환경·서버의 자격을 쓰도록 연결 ID·종류·용도·버전을 묶어 관리하는 참조다. `list_protected_connections`로 기존 연결을 대조한다. SSH 키·인증서 중 어떤 수단을 쓸지는 그 연결의 용도와 실제 검증 결과로 판단한다. 같은 서버의 저장된 자격·후보는 원 요청에서 재사용한다. 서버 비밀번호는 웹 화면·보호 입력 요청·도구 인자로 받지 않는다.
 3. 미등록 서버의 접근 준비는 맡긴 범위에서 `onboard_project_server`로 수행한다. **첫 연결 표준**: DEV가 서버별 시스템 키를 만들고 `needs_key_install`과 `systemKey.installCommand`를 돌려주면, 서버에 접근할 수 있는 사람이 그 명령을 자기 터미널에서 실행한다(초기 비밀번호는 그 터미널에서만 입력). 끝나면 같은 `serverId`로 다시 불러 키 로그인 확인·CA 신뢰·비밀번호 로그인 차단까지 잇는다. 기존 서버의 관리 SSH 연결 채택은 `register_server_connection`의 실제 조건(고정 호스트키·저장된 관리 키·검증)이 맞을 때 수행한다. 역할 이름을 등록해도 접속·배포 권한은 생기지 않는다. DEV 발급 기한부 인증서로 직접 접속할 때는 대상 `serverId`와 `allowKeyInstall:false`로 `setup_server_access`를 요청하고 `method=certificate`와 만료를 확인한다.
 
+- 공용 IWINV 오브젝트 스토리지 자격은 기존 DEV 서버 보호 연결에서 재사용한다. 사람만 가진 새 비밀은 `create_protected_input_request`로 받고, `PROTECTED_INGRESS_NOT_CONNECTED`는 미연결로 기록한다. `LEGACY_SECRET_CHANNEL_DISABLED`가 나오는 원문 입력 경로는 사용하지 않는다. 비밀값이 필요한 시스템을 다룰 때는 연결 ID·자격 버전·요청 ID·상태만 기록한다.
+
+## 로컬 Git 전송과 수정 기록
+
+- 플러그인의 `scripts/dev-git-helper.mjs --help`로 현재 IDE의 공식 전송 경로를 확인하고 Codex는 `--ide codex`로 기존 MCP 로그인을 재사용한다. push 직전 `prepare-push`로 branch·commit·artifact hash·old OID를 고정한다. `autonomous`는 grant 없이, `operational`은 기존 사람 승인으로 실행한다. 결과 불명은 같은 checkpoint로 `status`·`resume`한다. 일반 인증 Git 경로도 브랜치 보호·필수 검사·자기 승인 제한을 따른다.
+- 기본 브랜치 직접 push·force push를 피하고 저장소의 `deniedPaths`를 지킨다. `.madang/`은 커밋에서 제외한다. 수정·PR·결과는 기존 이슈의 `start_fix`·`attach_pull_request`·`report_fix_result`에 잇는다.
+
 ## 배포 대상과 CI
 
 - 등록된 환경에서 **실행 서버**(기존 제품 스크립트를 시작할 곳)와 **반영 대상**(실제 버전을 바꿀 서버·역할)을 확인한다. 관리 서버가 여러 노드를 전환하는 제품은 같은 스크립트를 한 번만 호출한다. 요청 시 대상 선택은 설치된 스키마와 제품 스크립트가 그 범위를 모두 지원할 때 사용한다. 지원되지 않는 조합은 실행 전에 알려주며 전체 배포로 확대하지 않는다.
@@ -42,9 +49,11 @@
 ### 빠른 개발 모드 (`fastDevMode`)
 
 - 사람이 웹 정책 탭에서 켜는 프로젝트 정책이며 `deployPolicy`가 `autonomous`일 때만 효력이 있다. 값은 `get_project_settings({ project, area: "rules" })`의 `policy.fastDevMode`로 읽는다. 꺼져 있으면(기본) 이 절을 적용하지 않는다.
-- 흐름: 현재 main 을 합친 작업 브랜치 커밋을 PR·CI 없이 같은 `request_deployment`(또는 `record_agent_deployment` start)의 `commitSha`로 배포 → 원격 확인·수정·재배포 반복 → 끝에 PR 하나·CI 한 번(참고) → 병합 → main 커밋 배포. main CI 를 기다리지 않고, 사후 실패는 되돌리지 않고 같은 이슈에 남긴 뒤 이어 고친다.
-- 서버 거절(코드: 원인): `FAST_DEV_NOT_DESCENDANT`: 현재 main HEAD 의 후손이 아님, `FAST_DEV_CHANGES_UNVERIFIED`: main 대비 변경 파일을 다 읽지 못함(300개 이상 등), `FAST_DEV_MIGRATION_CHANGED`: DB 마이그레이션 경로 변경, `FAST_DEV_ISSUE_UNMERGED`: 병합 전 이슈를 main 커밋으로 배포(병합 전에는 브랜치 커밋만), `DEPLOY_POLICY_CHANGED`: 실행 직전 모드 꺼짐·`operational`. 거절되면 우회하지 않고 일반 경로(PR → CI → 병합 → main 배포)로 간다.
-- 브랜치 배포는 인정 배포가 아니어서 이슈 완료·현재 배포 판정에 쓰이지 않는다(finish 응답의 `recognized: false`·`nextAction: resolve_blockers`는 정상). 완료는 병합 뒤 main 배포나 판단자 완료(아래 근거와 완료)로 한다. 되돌리기(`rollbackOf`)·완료 이슈가 낀 배포, 같은 제품의 진행 중 배포·운영 창 잠금은 기존 규칙 그대로다.
+- 첫 배포 요청 전에 이슈를 `start_fix`로 시작한다. 이슈가 `open`이면 먼저 `update_issue_status`로 `assigned`에 배정한다. `DEPLOY_ISSUE_NOT_READY`를 받으면 이슈 상태와 수정 커밋 또는 병합 PR 연결을 확인한다.
+- 정적 검사 → 작업 브랜치 push·PR → DEV 정식 승인 경로(`approve_pull_request`, squash)로 main 병합 → 최신 main 전체 SHA와 포함 이슈 고정 → main 배포 순서로 진행한다.
+- 등록된 실행 경로에서 `request_deployment`로 이슈에 연결된 main 병합 PR의 병합 커밋을 요청한다. 요청의 빠른 개발 의도와 실행 시점의 `fastDevMode`가 모두 유효하면 main 및 해당 PR의 CI 완료를 기다리지 않는다. 등록 관문은 병합 PR·기본 브랜치·병합 SHA를 계속 확인한다(`CREDENTIAL_MERGED_PR_NOT_LINKED`). 기존에 등록된 에이전트 실행 경로는 같은 main 커밋으로 `record_agent_deployment` start·finish를 기록한다.
+- 인정 배포와 배포 후 확인 결과를 같은 이슈에 남기고 판단자 완료로 잇는다. 이후 CI가 실패하면 같은 이슈에 원인을 남겨 고친다. CI 실패만으로 자동 되돌리기를 실행하지 않는다.
+- `FAST_DEV_ISSUE_UNMERGED`면 해당 이슈의 병합을 확인한 뒤 다시 요청한다. `DEPLOY_POLICY_CHANGED`면 현재 정책의 정식 순서를 적용한다. 마이그레이션·되돌리기·진행 중 또는 결과 불명 배포·운영 창 잠금은 해당 정식 관문을 따른다.
 
 ### 병합 후 지금 배포할지 판단
 
@@ -67,8 +76,8 @@
 
 ### 배포 기록
 
-- `record_agent_deployment`는 같은 `deploymentId`에 start·finish를 서로 다른 `requestKey`로 기록한다(같은 phase 재시도만 같은 키).
-- start에는 `startedAt`이 필수다. 기존 `deploymentId`의 finish에서 `startedAt`을 생략하면 저장된 시작 시각을 쓰고, 넣으면 같아야 한다. deploymentId 없이 끝난 배포는 실제 `startedAt`·`finishedAt`을 그대로 쓰고 관측은 지금 한다. 24시간 제한은 `observedAt`에만 적용하며 `startedAt ≤ finishedAt ≤ observedAt ≤ DB 현재시각+120초`.
+- `record_agent_deployment`는 같은 `deploymentId`에 start·finish를 서로 다른 `requestKey`로 기록한다(같은 phase 재시도만 같은 키, start 키를 finish 에 다시 쓰면 `IDEMPOTENCY_CONFLICT`).
+- start에는 `startedAt`이 필수다. 기존 `deploymentId`의 finish에서 `startedAt`을 생략하면 저장된 시작 시각을 쓰고, 넣으면 같아야 한다. deploymentId 없이 끝난 배포는 실제 `startedAt`·`finishedAt`을 그대로 쓰고 관측은 지금 한다. 24시간 제한은 `observedAt`에만 적용하며 `startedAt ≤ finishedAt ≤ observedAt ≤ DB 현재시각+120초`(readback `observedAt`이 `finishedAt`보다 앞서면 `INVALID_DEPLOYMENT_TIME`).
 - succeeded finish의 readback은 component별 또는 `all`로 내고, 보고된 component가 모두 commit과 일치해야 인정된다. 실패는 failureCode. env 하나에 여러 목적이 매핑되면 `purpose`를 함께 보낸다.
 - 등록·요청·승인·start 성공은 배포 성공이 아니다.
 

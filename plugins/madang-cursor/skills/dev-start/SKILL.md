@@ -41,7 +41,7 @@ disable-model-invocation: true
 
 ## 4-1. 권한 확인
 
-- 툴 목록에 `create_project` 가 없으면 아래 문구를 **그대로** 출력하고 멈춘다(`SH` 자리에는 지금 코드를 넣는다).
+- 도구 검색에서 ‘프로젝트 등록’ 또는 `create_project`를 찾아 입력을 확인한다. 지연 로딩 중인 목록에 없으면 IDE의 지연 도구 검색이나 현재 연결의 MCP 도구 목록으로 확인한다. 등록 권한(`projects:write`)이 없다는 응답을 받거나 현재 연결에 등록 도구가 제공되지 않는 것이 확인되면 아래 문구를 출력하고 등록 작업을 멈춘다.
 
   > 프로젝트를 만들 권한이 아직 없어요. 설정 › MCP 연결에서 이 연결을 끊고, Cursor MCP 설정에서 madang 을 끊고 다시 연결 → 동의 화면에서 ‘프로젝트 등록’ 을 켜 주세요. 그런 다음 `/dev-start SH` 를 다시 실행하면 돼요.
 
@@ -69,3 +69,5 @@ disable-model-invocation: true
 ## 9. 결과 한 줄
 
 - `start · {code} · {만들었어요|연결했어요} · {seq}/{실제 workflow 단계 수} {label} → {한 일}` 과 `planUrl`. 반복은 `/loop 30m /dev-go`.
+
+[도구 고르기·위키 검색](../../guides/tool-selection.md)

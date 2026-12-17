@@ -80,3 +80,5 @@ planUrl: {links.plan}
 ```
 
 같은 사람 대기가 이어지면 첫 줄만 「변화 없음(대기 {n}시간)」. 반복은 `/loop 30m /dev:go`.
+
+[도구 고르기·위키 검색](../../guides/tool-selection.md)
